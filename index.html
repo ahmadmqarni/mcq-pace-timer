@@ -199,6 +199,9 @@ li .del { all: unset; cursor: pointer; color: var(--muted); text-align: center; 
 li .del:hover { color: var(--over); }
 li .del:focus-visible { outline: 2px solid var(--accent); }
 .empty { padding: 22px 16px; color: var(--muted); font-size: .9rem; line-height: 1.5; }
+.log-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.clear:disabled { opacity: .4; cursor: default; border-color: var(--line); color: var(--fg); }
+.faces { display: none; }
 
 /* Full-screen app layout for tablets and larger screens: fill the viewport height,
    the dial grows to whatever space its card has, and the log takes the remaining height. */
@@ -230,6 +233,52 @@ li .del:focus-visible { outline: 2px solid var(--accent); }
   .chart { grid-template-rows: minmax(0, 1fr) auto; min-height: 0; }
   .chart svg, .chart-empty { height: 100%; min-height: 4rem; }
 }
+/* Phone: the screen never scrolls. One card holds three faces (Clock, Stats, Log) stacked in the
+   same grid cell; the bar at the bottom flips between them. Only the log list scrolls, inside its face. */
+@media (max-width: 599px), (max-height: 500px) and (max-width: 1100px) {
+  html, body { overflow: hidden; overscroll-behavior: none; }
+  body {
+    display: flex; flex-direction: column; padding-block: 14px 10px;
+    height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  }
+  .wrap { flex: 1; min-height: 0; width: 100%; gap: 12px; align-items: stretch; perspective: 1400px;
+    grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
+  header.top { flex-wrap: nowrap; align-items: center; }
+  .hint { display: none; }
+  .panel { display: contents; }
+  .face { grid-row: 2; grid-column: 1; min-height: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+  body[data-face="clock"] .face:not(.face-clock),
+  body[data-face="stats"] .face:not(.face-stats),
+  body[data-face="log"] .face:not(.face-log) { visibility: hidden; }
+  .face-clock { display: flex; flex-direction: column; }
+  .stage { flex: 1; min-height: 0; container-type: size; padding: 1rem .75rem; gap: 1.25rem; align-content: center; }
+  .dial { width: min(94cqw, calc(100cqh - 3.5rem)); container-type: inline-size; }
+  .opts .limit { display: none; }
+  .qlabel { font-size: 3.6cqi; }
+  .time { font-size: 22cqi; }
+  .overby { font-size: 4cqi; }
+  .opts { margin-top: 10px; }
+  .face-stats { grid-template-rows: auto minmax(0, 1fr) auto; }
+  .face-stats .chart { grid-template-rows: minmax(0, 1fr) auto; min-height: 0; }
+  .face-stats .chart svg, .face-stats .chart-empty { height: 100%; min-height: 4rem; }
+  .face-stats .avg-main .val { font-size: 3.2rem; }
+  .face-log { display: flex; flex-direction: column; }
+  .face-log ol { flex: 1; min-height: 0; max-height: none; overscroll-behavior: contain; }
+  .faces { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
+  .faces button { font: inherit; font-size: .92rem; font-weight: 500; min-height: 44px; border: 0; border-radius: 10px;
+    background: transparent; color: var(--muted); cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background-color .2s, color .2s; }
+  .faces button[aria-pressed="true"] { background: var(--surface-2); color: var(--fg); box-shadow: 0 0 0 1px var(--line), 0 1px 0 var(--hi) inset; }
+  .faces button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .face.out-fwd { animation: flipOutFwd .17s ease-in forwards; }
+  .face.out-back { animation: flipOutBack .17s ease-in forwards; }
+  .face.in-fwd { animation: flipInFwd .23s ease-out; }
+  .face.in-back { animation: flipInBack .23s ease-out; }
+}
+@keyframes flipOutFwd { to { transform: rotateY(-90deg); } }
+@keyframes flipOutBack { to { transform: rotateY(90deg); } }
+@keyframes flipInFwd { from { transform: rotateY(90deg); } to { transform: none; } }
+@keyframes flipInBack { from { transform: rotateY(-90deg); } to { transform: none; } }
 @media (prefers-reduced-motion: reduce) {
   .stage, .dial, .tk, .recede, .time { transition: none; }
   #flash.go, .dial.beat .glow, li.new { animation: none; }
@@ -255,7 +304,7 @@ li .del:focus-visible { outline: 2px solid var(--accent); }
     </div>
   </header>
 
-  <section>
+  <section class="face face-clock">
     <button class="stage" id="stage" type="button">
       <div class="dial" id="dial">
         <svg viewBox="0 0 300 300" aria-hidden="true">
@@ -291,7 +340,7 @@ li .del:focus-visible { outline: 2px solid var(--accent); }
   </section>
 
   <aside class="panel recede">
-    <div class="card avg">
+    <div class="card avg face face-stats">
       <div class="avg-main">
         <span class="lbl">Average per question</span>
         <span class="val" id="avg">–</span>
@@ -309,15 +358,24 @@ li .del:focus-visible { outline: 2px solid var(--accent); }
       </div>
     </div>
 
-    <div class="card log">
+    <div class="card log face face-log">
       <div class="log-head">
         <span class="lbl">Log</span>
-        <button class="clear" id="clear" type="button">Clear all &amp; restart</button>
+        <div class="log-actions">
+          <button class="clear" id="undo" type="button">Undo last</button>
+          <button class="clear" id="clear" type="button">Clear all &amp; restart</button>
+        </div>
       </div>
       <ol id="list"></ol>
       <div class="empty" id="empty">No questions logged yet. Start the dial, answer the question, then press Enter again to log your time.</div>
     </div>
   </aside>
+
+  <nav class="faces" id="faces" aria-label="Views">
+    <button type="button" data-face="clock" aria-pressed="true">Clock</button>
+    <button type="button" data-face="stats" aria-pressed="false">Stats</button>
+    <button type="button" data-face="log" aria-pressed="false">Log</button>
+  </nav>
 </div>
 
 <script>
@@ -338,6 +396,43 @@ li .del:focus-visible { outline: 2px solid var(--accent); }
     if (saved && Array.isArray(saved.entries)) state = Object.assign(state, saved);
   } catch (e) {}
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} };
+
+  // Phone faces: flip the card between Clock, Stats and Log. Stats and Log flip back to the
+  // clock by themselves after a while untouched, when a question starts, and when one hits 1:00.
+  const FACES = ["clock", "stats", "log"], IDLE_MS = 10000;
+  const phoneMQ = matchMedia("(max-width: 599px), (max-height: 500px) and (max-width: 1100px)");
+  const calmMQ = matchMedia("(prefers-reduced-motion: reduce)");
+  const faceEl = f => document.querySelector(".face-" + f), navBtns = document.querySelectorAll("#faces button");
+  let face = "clock", flipT = null, idleT = null;
+  document.body.dataset.face = face;
+  function setFace(f) {
+    face = f; document.body.dataset.face = f;
+    navBtns.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.face === f)));
+  }
+  function showFace(next) {
+    clearTimeout(idleT);
+    if (next !== "clock") idleT = setTimeout(() => showFace("clock"), IDLE_MS);
+    if (next === face) return;
+    document.querySelectorAll(".face").forEach(el => el.classList.remove("out-fwd", "out-back", "in-fwd", "in-back"));
+    clearTimeout(flipT);
+    if (!phoneMQ.matches || calmMQ.matches) { setFace(next); return; }
+    const dir = FACES.indexOf(next) > FACES.indexOf(face) ? "fwd" : "back", from = faceEl(face), to = faceEl(next);
+    navBtns.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.face === next)));
+    from.classList.add("out-" + dir);
+    flipT = setTimeout(() => {
+      from.classList.remove("out-" + dir);
+      setFace(next);
+      to.classList.add("in-" + dir);
+      flipT = setTimeout(() => to.classList.remove("in-" + dir), 260);
+    }, 170);
+  }
+  $("faces").addEventListener("click", e => {
+    const b = e.target.closest("button[data-face]"); if (!b) return;
+    b.blur(); showFace(b.dataset.face);
+  });
+  // Any touch or scroll on Stats or Log restarts the countdown back to the clock.
+  const stayAwhile = () => { if (face !== "clock") showFace(face); };
+  document.addEventListener("pointerdown", stayAwhile, true);
 
   // 60 second ticks, longer every 5 s, numerals every 15 s
   const ticksG = $("ticks"), ticks = [];
@@ -391,13 +486,14 @@ li .del:focus-visible { outline: 2px solid var(--accent); }
   }
   const tickSound = over => over ? blip(520, 0.05, 0.12, "square") : blip(1900, 0.025, 0.08, "square");
   const limitChime = () => { blip(880, 0.35, 0.18, "sine"); blip(660, 0.5, 0.18, "sine", 0.18); };
-  let lastSec = -1, newRow = false;
+  let lastSec = -1, newRow = false, limitReturned = false;
 
   function press() { dial.classList.add("pressed"); setTimeout(() => dial.classList.remove("pressed"), 120); }
 
-  function start(at) { audio(); lastSec = -1; state.runningSince = at ?? Date.now(); save(); lockScreen(); renderAll(); tick(); }
+  function start(at) { audio(); lastSec = -1; limitReturned = false; state.runningSince = at ?? Date.now(); save(); lockScreen(); renderAll(); tick(); }
 
   function toggle() {
+    showFace("clock");
     press();
     const now = Date.now();
     if (state.runningSince == null) { start(now); return; }
@@ -457,7 +553,9 @@ li .del:focus-visible { outline: 2px solid var(--accent); }
     const n = state.entries.length;
     document.body.classList.toggle("running", running);
     qlabel.textContent = "Question " + (n + 1);
-    action.innerHTML = running ? "Press <b>Enter</b> when you've answered" : "Press <b>Enter</b> to start";
+    const verb = phoneMQ.matches ? "<b>Tap</b>" : "Press <b>Enter</b>";
+    action.innerHTML = running ? `${verb} when you've answered` : `${verb} to start`;
+    $("undo").disabled = n === 0;
     auto.checked = !!state.auto;
     sound.checked = state.sound !== false;
     renderDial();
@@ -506,6 +604,8 @@ li .del:focus-visible { outline: 2px solid var(--accent); }
       else { tickSound(sec * 1000 > LIMIT); if (sec * 1000 > LIMIT) beat(); }
     }
     lastSec = sec;
+    // Once per question, going over 1:00 brings the card back to the clock (even if that exact second was skipped).
+    if (sec * 1000 >= LIMIT && !limitReturned) { limitReturned = true; showFace("clock"); }
     renderDial();
     raf = requestAnimationFrame(tick);
   }
@@ -523,9 +623,17 @@ li .del:focus-visible { outline: 2px solid var(--accent); }
   auto.addEventListener("change", () => { state.auto = auto.checked; save(); auto.blur(); });
   sound.addEventListener("change", () => { state.sound = sound.checked; save(); sound.blur(); if (sound.checked) tickSound(false); });
 
+  list.addEventListener("scroll", stayAwhile, { passive: true });
+  phoneMQ.addEventListener("change", () => { setFace("clock"); renderAll(); });
   list.addEventListener("click", e => {
     const b = e.target.closest(".del"); if (!b) return;
     state.entries.splice(+b.dataset.i, 1); save(); renderAll();
+  });
+
+  $("undo").addEventListener("click", e => {
+    e.currentTarget.blur();
+    if (!state.entries.length) return;
+    state.entries.pop(); save(); renderAll();
   });
 
   let armTimer = null;
