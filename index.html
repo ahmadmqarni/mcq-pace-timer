@@ -202,6 +202,7 @@ li .del:focus-visible { outline: 2px solid var(--accent); }
 .log-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .clear:disabled { opacity: .4; cursor: default; border-color: var(--line); color: var(--fg); }
 .faces { display: none; }
+.haptic { position: fixed; left: -200px; top: 0; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
 
 /* Full-screen app layout for tablets and larger screens: fill the viewport height,
    the dial grows to whatever space its card has, and the log takes the remaining height. */
@@ -486,6 +487,26 @@ li .del:focus-visible { outline: 2px solid var(--accent); }
   }
   const tickSound = over => over ? blip(520, 0.05, 0.12, "square") : blip(1900, 0.025, 0.08, "square");
   const limitChime = () => { blip(880, 0.35, 0.18, "sine"); blip(660, 0.5, 0.18, "sine", 0.18); };
+  // Haptics: Android uses the vibration API. iPhone Safari has none, but since iOS 18 flipping a
+  // switch gives a light tap, so a hidden switch is flipped instead. Elsewhere this does nothing.
+  const canVibrate = typeof navigator.vibrate === "function";
+  const hapt = document.createElement("label");
+  hapt.className = "haptic"; hapt.setAttribute("aria-hidden", "true");
+  hapt.innerHTML = '<input type="checkbox" switch tabindex="-1">';
+  document.body.appendChild(hapt);
+  function buzz() { if (canVibrate) navigator.vibrate(12); else hapt.click(); }
+  function buzzPattern(ms, iosTaps) {
+    if (canVibrate) { navigator.vibrate(ms); return; }
+    for (let i = 0; i < iosTaps; i++) setTimeout(() => hapt.click(), i * 90);
+  }
+  const limitBuzz = () => buzzPattern([400], 5);          // long buzz when the minute runs out
+  const overBuzz = () => buzzPattern([70, 80, 70], 2);    // double pulse every 10 s over the limit
+  // A short tap for anything clickable. A label forwards its click to its checkbox, so only the checkbox's click buzzes.
+  document.addEventListener("click", e => {
+    if (e.target.closest(".haptic") || e.target.tagName === "LABEL") return;
+    if (e.target.closest("button, input, a")) buzz();
+  }, true);
+
   let lastSec = -1, newRow = false, limitReturned = false;
 
   function press() { dial.classList.add("pressed"); setTimeout(() => dial.classList.remove("pressed"), 120); }
@@ -600,8 +621,11 @@ li .del:focus-visible { outline: 2px solid var(--accent); }
     if (state.runningSince == null) return;
     const sec = Math.floor((Date.now() - state.runningSince) / 1000);
     if (lastSec >= 0 && sec !== lastSec && sec > 0) {
-      if (sec * 1000 === LIMIT) { limitChime(); fireFlash(); beat(); }
-      else { tickSound(sec * 1000 > LIMIT); if (sec * 1000 > LIMIT) beat(); }
+      if (sec * 1000 === LIMIT) { limitChime(); fireFlash(); beat(); limitBuzz(); }
+      else {
+        tickSound(sec * 1000 > LIMIT);
+        if (sec * 1000 > LIMIT) { beat(); if ((sec - 60) % 10 === 0) overBuzz(); }
+      }
     }
     lastSec = sec;
     // Once per question, going over 1:00 brings the card back to the clock (even if that exact second was skipped).
